@@ -1,162 +1,258 @@
-## Scalable Diffusion Models with Transformers (DiT)<br><sub>Official PyTorch Implementation</sub>
+# Face Generation Challenge using Latent Diffusion Transformer
 
-### [Paper](http://arxiv.org/abs/2212.09748) | [Project Page](https://www.wpeebles.com/DiT) | Run DiT-XL/2 [![Hugging Face Spaces](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Spaces-blue)](https://huggingface.co/spaces/wpeebles/DiT) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](http://colab.research.google.com/github/facebookresearch/DiT/blob/main/run_DiT.ipynb) <a href="https://replicate.com/arielreplicate/scalable_diffusion_with_transformers"><img src="https://replicate.com/arielreplicate/scalable_diffusion_with_transformers/badge"></a>
+This repository contains the implementation used for the **Face Generation Challenge** in the **Deep Generative Models** course.
 
-![DiT samples](visuals/sample_grid_0.png)
+The proposed framework combines a pretrained Stable Diffusion Variational Autoencoder (SD-VAE) with a Diffusion Transformer (DiT) to perform face generation in latent space. Instead of directly modeling images in pixel space, images are first compressed into low-dimensional latent representations and then modeled using a diffusion process.
 
-This repo contains PyTorch model definitions, pre-trained weights and training/sampling code for our paper exploring 
-diffusion models with transformers (DiTs). You can find more visualizations on our [project page](https://www.wpeebles.com/DiT).
+---
 
-> [**Scalable Diffusion Models with Transformers**](https://www.wpeebles.com/DiT)<br>
-> [William Peebles](https://www.wpeebles.com), [Saining Xie](https://www.sainingxie.com)
-> <br>UC Berkeley, New York University<br>
+# Overview
 
-We train latent diffusion models, replacing the commonly-used U-Net backbone with a transformer that operates on 
-latent patches. We analyze the scalability of our Diffusion Transformers (DiTs) through the lens of forward pass 
-complexity as measured by Gflops. We find that DiTs with higher Gflops---through increased transformer depth/width or
-increased number of input tokens---consistently have lower FID. In addition to good scalability properties, our 
-DiT-XL/2 models outperform all prior diffusion models on the class-conditional ImageNet 512×512 and 256×256 benchmarks, 
-achieving a state-of-the-art FID of 2.27 on the latter.
+The overall pipeline is summarized as follows:
 
-This repository contains:
-
-* 🪐 A simple PyTorch [implementation](models.py) of DiT
-* ⚡️ Pre-trained class-conditional DiT models trained on ImageNet (512x512 and 256x256)
-* 💥 A self-contained [Hugging Face Space](https://huggingface.co/spaces/wpeebles/DiT) and [Colab notebook](http://colab.research.google.com/github/facebookresearch/DiT/blob/main/run_DiT.ipynb) for running pre-trained DiT-XL/2 models
-* 🛸 A DiT [training script](train.py) using PyTorch DDP
-
-An implementation of DiT directly in Hugging Face `diffusers` can also be found [here](https://github.com/huggingface/diffusers/blob/main/docs/source/en/api/pipelines/dit.mdx).
-
-
-## Setup
-
-First, download and set up the repo:
-
-```bash
-git clone https://github.com/facebookresearch/DiT.git
-cd DiT
+```text
+CelebV-HQ Videos
+        │
+        ▼
+Frame Extraction
+        │
+        ▼
+Image Preprocessing (256×256)
+        │
+        ▼
+SD-VAE Encoder
+        │
+        ▼
+Latent Representation (32×32×4)
+        │
+        ▼
+DiT-B/2 Training
+        │
+        ▼
+Latent Sampling
+        │
+        ▼
+SD-VAE Decoder
+        │
+        ▼
+Generated Face Images
 ```
 
-We provide an [`environment.yml`](environment.yml) file that can be used to create a Conda environment. If you only want 
-to run pre-trained models locally on CPU, you can remove the `cudatoolkit` and `pytorch-cuda` requirements from the file.
+The goal of this project is to investigate latent diffusion for face generation while maintaining full reproducibility of the generation process.
+
+---
+
+# Dataset
+
+Dataset used:
+
+* CelebV-HQ
+
+Since CelebV-HQ is distributed as a video dataset, image frames are first extracted from videos before training.
+
+Additional preprocessing includes:
+
+* Frame extraction
+* Image resizing to 256×256
+* Removal of low-quality frames when possible
+* Latent extraction using SD-VAE
+
+---
+
+# Model
+
+## Autoencoder
+
+Pretrained VAE:
+
+```text
+stabilityai/sd-vae-ft-mse
+```
+
+Input image:
+
+```text
+256 × 256 × 3
+```
+
+Latent representation:
+
+```text
+32 × 32 × 4
+```
+
+A VAE fine-tuning experiment was also conducted on CelebV-HQ images. However, reconstruction quality improvements were marginal, so the final system primarily relies on the pretrained SD-VAE.
+
+---
+
+## Diffusion Model
+
+Model:
+
+```text
+DiT-B/2
+```
+
+Training objective:
+
+```math
+L = E[ || ε - εθ(zt,t) ||² ]
+```
+
+where the model learns to predict the noise injected during the forward diffusion process.
+
+Training configuration:
+
+* DiT-B/2
+* Latent diffusion
+* FP16 mixed precision
+* Multi-GPU distributed training
+* No EMA
+* Fixed random seed
+
+---
+
+# Environment Setup
+
+Create the environment using:
 
 ```bash
 conda env create -f environment.yml
-conda activate DiT
+conda activate DiT_DGM
 ```
 
+---
 
-## Sampling [![Hugging Face Spaces](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Spaces-blue)](https://huggingface.co/spaces/wpeebles/DiT) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](http://colab.research.google.com/github/facebookresearch/DiT/blob/main/run_DiT.ipynb)
-![More DiT samples](visuals/sample_grid_1.png)
+# Training
 
-**Pre-trained DiT checkpoints.** You can sample from our pre-trained DiT models with [`sample.py`](sample.py). Weights for our pre-trained DiT model will be 
-automatically downloaded depending on the model you use. The script has various arguments to switch between the 256x256
-and 512x512 models, adjust sampling steps, change the classifier-free guidance scale, etc. For example, to sample from
-our 512x512 DiT-XL/2 model, you can use:
+Train the latent diffusion model:
 
 ```bash
-python sample.py --image-size 512 --seed 1
+bash train_dit_latent.sh
 ```
 
-For convenience, our pre-trained DiT models can be downloaded directly here as well:
-
-| DiT Model     | Image Resolution | FID-50K | Inception Score | Gflops | 
-|---------------|------------------|---------|-----------------|--------|
-| [XL/2](https://dl.fbaipublicfiles.com/DiT/models/DiT-XL-2-256x256.pt) | 256x256          | 2.27    | 278.24          | 119    |
-| [XL/2](https://dl.fbaipublicfiles.com/DiT/models/DiT-XL-2-512x512.pt) | 512x512          | 3.04    | 240.82          | 525    |
-
-
-**Custom DiT checkpoints.** If you've trained a new DiT model with [`train.py`](train.py) (see [below](#training-dit)), you can add the `--ckpt`
-argument to use your own checkpoint instead. For example, to sample from the EMA weights of a custom 
-256x256 DiT-L/4 model, run:
+or
 
 ```bash
-python sample.py --model DiT-L/4 --image-size 256 --ckpt /path/to/model.pt
+accelerate launch \
+    --multi_gpu \
+    train_dit_latent.py
 ```
 
+During training:
 
-## Training DiT
+* Checkpoints are periodically saved.
+* Sample images are generated for monitoring.
+* Training is fully reproducible through fixed random seeds.
 
-We provide a training script for DiT in [`train.py`](train.py). This script can be used to train class-conditional 
-DiT models, but it can be easily modified to support other types of conditioning. To launch DiT-XL/2 (256x256) training with `N` GPUs on 
-one node:
+---
+
+# Image Generation
+
+Generate challenge submission images:
 
 ```bash
-torchrun --nnodes=1 --nproc_per_node=N train.py --model DiT-XL/2 --data-path /path/to/imagenet/train
+bash generate_submission.sh
 ```
 
-### PyTorch Training Results
+The script automatically:
 
-We've trained DiT-XL/2 and DiT-B/4 models from scratch with the PyTorch training script
-to verify that it reproduces the original JAX results up to several hundred thousand training iterations. Across our experiments, the PyTorch-trained models give 
-similar (and sometimes slightly better) results compared to the JAX-trained models up to reasonable random variation. Some data points:
+1. Loads the trained checkpoint.
+2. Generates latent samples.
+3. Decodes latents using SD-VAE.
+4. Saves images.
+5. Packages the generated images into a submission zip file.
 
-| DiT Model  | Train Steps | FID-50K<br> (JAX Training) | FID-50K<br> (PyTorch Training) | PyTorch Global Training Seed |
-|------------|-------------|----------------------------|--------------------------------|------------------------------|
-| XL/2       | 400K        | 19.5                       | **18.1**                       | 42                           |
-| B/4        | 400K        | **68.4**                   | 68.9                           | 42                           |
-| B/4        | 400K        | 68.4                       | **68.3**                       | 100                          |
+---
 
-These models were trained at 256x256 resolution; we used 8x A100s to train XL/2 and 4x A100s to train B/4. Note that FID 
-here is computed with 250 DDPM sampling steps, with the `mse` VAE decoder and without guidance (`cfg-scale=1`). 
+# Challenge Results
 
-**TF32 Note (important for A100 users).** When we ran the above tests, TF32 matmuls were disabled per PyTorch's defaults. 
-We've enabled them at the top of `train.py` and `sample.py` because it makes training and sampling way way way faster on 
-A100s (and should for other Ampere GPUs too), but note that the use of TF32 may lead to some differences compared to 
-the above results.
+Final submission scores:
 
-### Enhancements
-Training (and sampling) could likely be sped-up significantly by:
-- [ ] using [Flash Attention](https://github.com/HazyResearch/flash-attention) in the DiT model
-- [ ] using `torch.compile` in PyTorch 2.0
+| Metric |   Score |
+| ------ | ------: |
+| FID    | 36.2554 |
+| IS     |  4.2154 |
+| KID    |  0.0089 |
+| TopPR  |  0.8913 |
 
-Basic features that would be nice to add:
-- [ ] Monitor FID and other metrics
-- [ ] Generate and save samples from the EMA model periodically
-- [ ] Resume training from a checkpoint
-- [ ] AMP/bfloat16 support
+These results demonstrate that latent diffusion can generate realistic face images while maintaining stable training and reasonable diversity.
 
+---
 
-## Evaluation (FID, Inception Score, etc.)
+# Reproducibility
 
-We include a [`sample_ddp.py`](sample_ddp.py) script which samples a large number of images from a DiT model in parallel. This script 
-generates a folder of samples as well as a `.npz` file which can be directly used with [ADM's TensorFlow
-evaluation suite](https://github.com/openai/guided-diffusion/tree/main/evaluations) to compute FID, Inception Score and
-other metrics. For example, to sample 50K images from our pre-trained DiT-XL/2 model over `N` GPUs, run:
+The challenge requires complete reproducibility.
 
-```bash
-torchrun --nnodes=1 --nproc_per_node=N sample_ddp.py --model DiT-XL/2 --num-fid-samples 50000
+Final submission information:
+
+```text
+Model: DiT-B/2
+Dataset: CelebV-HQ
+Number of Images: 1000
 ```
 
-There are several additional options; see [`sample_ddp.py`](sample_ddp.py) for details. 
+Generation parameters:
 
-
-## Differences from JAX
-
-Our models were originally trained in JAX on TPUs. The weights in this repo are ported directly from the JAX models. 
-There may be minor differences in results stemming from sampling with different floating point precisions. We re-evaluated 
-our ported PyTorch weights at FP32, and they actually perform marginally better than sampling in JAX (2.21 FID 
-versus 2.27 in the paper).
-
-
-## BibTeX
-
-```bibtex
-@article{Peebles2022DiT,
-  title={Scalable Diffusion Models with Transformers},
-  author={William Peebles and Saining Xie},
-  year={2022},
-  journal={arXiv preprint arXiv:2212.09748},
-}
+```text
+Seed: [INSERT FINAL SEED]
+Checkpoint: [INSERT FINAL CHECKPOINT]
+Sampling Steps: [INSERT FINAL SAMPLING STEPS]
 ```
 
+To reproduce the submission:
 
-## Acknowledgments
-We thank Kaiming He, Ronghang Hu, Alexander Berg, Shoubhik Debnath, Tim Brooks, Ilija Radosavovic and Tete Xiao for helpful discussions. 
-William Peebles is supported by the NSF Graduate Research Fellowship.
+1. Create the environment.
+2. Load the provided checkpoint.
+3. Use the same random seed.
+4. Run the generation script.
 
-This codebase borrows from OpenAI's diffusion repos, most notably [ADM](https://github.com/openai/guided-diffusion).
+---
 
+# Repository Structure
 
-## License
-The code and model weights are licensed under CC-BY-NC. See [`LICENSE.txt`](LICENSE.txt) for details.
+```text
+.
+├── train_dit_latent.py
+├── train_dit_latent.sh
+├── generate_submission.py
+├── generate_submission.sh
+├── environment.yml
+├── README.md
+└── checkpoints/
+```
+
+Large files such as checkpoints, latent datasets, generated images, and logs are excluded from the repository.
+
+---
+
+# Future Improvements
+
+Potential future directions include:
+
+* DiT-L/2 or DiT-XL/2 training
+* EMA parameter averaging
+* Improved latent priors
+* Better frame filtering
+* Increased diffusion sampling steps
+* Comparison with GAN-based face generation models
+
+---
+
+# Academic Integrity
+
+All images were generated exclusively using the provided CelebV-HQ dataset and the trained diffusion model.
+
+No external image generation services (e.g., Midjourney, DALL-E, Stable Diffusion web services) were used.
+
+No real face images were scraped from the internet.
+
+---
+
+# Author
+
+**Keumyong Lee**
+
+Deep Generative Models (2026 Spring)
+
+Ulsan National Institute of Science and Technology (UNIST)

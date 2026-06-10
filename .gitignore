@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+**/__pycache__/
+*.pyc
+
+# Checkpoints
+*.pt
+*.pth
+*.ckpt
+checkpoints/
+
+# Generated outputs
+*.zip
+submission_images_*/
+samples/
+
+# Logs
+slurm/
+wandb/
+logs/
+
+# Data
+data/
